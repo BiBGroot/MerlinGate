@@ -150,7 +150,8 @@ Every minute it:
 8. DNATs ordinary TCP/UDP port 53 queries from selected clients to Debian port `1053`, with MASQUERADE preserving the Merlin conntrack return path.
 9. Marks other selected client-originated TCP and UDP with `0x178`.
 10. Routes marked traffic through configurable table `178` to Debian.
-11. Reports RTT, active state, and fail-open transitions.
+11. On activation or DNS rule rebuild, clears stale UDP DNS redirects to Merlin's `wanduck` for selected clients when conntrack is available. See [DNS recovery checks](docs/observability.md#dns-after-wan-recovery).
+12. Reports RTT, active state, and fail-open transitions.
 
 The mangle chain returns before marking:
 

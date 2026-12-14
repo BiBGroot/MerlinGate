@@ -234,7 +234,9 @@ if ! rules_complete; then
 fi
 
 iptables -t nat -N "$DNS_CHAIN" 2>/dev/null || true
+dns_rebuilt=0
 if ! dns_rules_complete; then
+  dns_rebuilt=1
   while iptables -t nat -D PREROUTING -j "$DNS_CHAIN" 2>/dev/null; do :; done
   while iptables -t nat -D POSTROUTING -m set --match-set "$SET" src -d "$VM" -p tcp --dport 1053 -j MASQUERADE 2>/dev/null; do :; done
   while iptables -t nat -D POSTROUTING -m set --match-set "$SET" src -d "$VM" -p udp --dport 1053 -j MASQUERADE 2>/dev/null; do :; done
@@ -272,5 +274,19 @@ if ! iptables -t mangle -C PREROUTING -j "$CHAIN" 2>/dev/null && \
   cleanup
   log_state "fail-open: policy activation failed"
   exit 0
+fi
+# Persistent UDP sockets can retain Merlin's WAN-down DNS redirect after boot.
+if [ "$dns_rebuilt" = 1 ] || ! grep -q '^active:' "$STATE" 2>/dev/null; then
+  router_ip=$(nvram get lan_ipaddr)
+  if [ -n "$router_ip" ] && [ -x /usr/sbin/conntrack ]; then
+    for client_ip in $(ipset save "$SET" | awk '$1 == "add" {print $3}'); do
+      result=$(/usr/sbin/conntrack -D -f ipv4 -p udp -s "$client_ip" -r "$router_ip" \
+        --orig-port-dst 53 --reply-port-src 18018 2>&1 >/dev/null)
+      case "$result" in
+        *": 0 flow entries "*) ;;
+        *) logger -t bypass-pbr "wanduck DNS cleanup for $client_ip: $result" ;;
+      esac
+    done
+  fi
 fi
 log_state "active: $device_count proxy device(s), $ipv6_state, DNAT replies direct"

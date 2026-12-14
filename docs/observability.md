@@ -35,4 +35,20 @@ The status ribbon shows the latest Merlin report and most recent successful poli
 
 When withdrawing steering, Merlin removes its DNS redirection rules and uses `/usr/sbin/conntrack` when available to delete only selected clients' TCP and UDP DNS flows translated to the gateway's port 1053. Other connection state stays in place.
 
+### DNS after WAN recovery
+
+After a router reboot, an application may keep getting `10.0.0.1` for unrelated public names even when a fresh DNS query succeeds. A reused UDP socket can retain the WAN-down redirect to Merlin's `wanduck`. Check the affected client's original source port on Merlin, substituting its LAN address below.
+
+```sh
+client=192.168.50.10
+conntrack -L -f ipv4 -p udp -s "$client" --orig-port-dst 53
+grep 'wanduck DNS cleanup' /tmp/syslog.log
+```
+
+Inspect the reply tuple (the second `src` and `sport`). A stale mapping points to the router's LAN IP on port `18018`. After recovery, repeat the lookup in the affected application and check for the Debian gateway on port `1053`. Compare the answer with the application's previous result.
+
+When steering becomes active or DNS rules are rebuilt, Merlin removes only matching IPv4 UDP flows from clients in `BYPASS_PROXY`. This requires `/usr/sbin/conntrack` and a nonempty `nvram get lan_ipaddr`. Zero matches are normally silent. No global flush occurs. This cleanup does not prevent router crashes or clear application caches.
+
+### Health checks
+
 Merlin uses `/health?scope=local` for fail-open decisions. This checks gateway services, controller, listeners, nftables and policy routing. The full `/health` endpoint also probes remote DNS names for diagnostics. While the installed routing and DNS rules are intact, the first failed health or policy request is logged and existing steering stays active. A second consecutive failed reconciliation withdraws steering. Recovery retains the three-success gate. Router logs include curl status, HTTP status, elapsed time and available failed checks for health failures.
