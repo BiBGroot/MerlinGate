@@ -1,5 +1,5 @@
 [Unit]
-Description=Weekly Mihomo gateway routing list update
+Description=Weekly MerlinGate routing list update
 
 [Timer]
 OnCalendar=weekly

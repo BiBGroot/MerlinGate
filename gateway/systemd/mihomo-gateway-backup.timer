@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily Mihomo gateway configuration backup
+Description=Daily MerlinGate configuration backup
 
 [Timer]
 OnCalendar=daily

@@ -8,7 +8,7 @@ web
 
 ## Users
 
-LAN administrators monitoring and configuring the Merlin/Mihomo gateway.
+LAN administrators monitoring and configuring the MerlinGate.
 
 ## Product Purpose
 

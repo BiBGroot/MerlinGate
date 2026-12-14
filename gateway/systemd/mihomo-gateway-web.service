@@ -1,5 +1,5 @@
 [Unit]
-Description=Mihomo gateway management UI
+Description=MerlinGate management UI
 After=mihomo.service
 
 [Service]

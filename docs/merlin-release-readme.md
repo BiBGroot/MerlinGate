@@ -1,6 +1,6 @@
 # Merlin installation package
 
-This package is the router-side half of Mihomo Merlin Gateway. It must be used with the Debian container or native Debian installation from the same project version.
+This package is the router-side half of MerlinGate. It must be used with the Debian LXC, VM or native installation from the same project version.
 
 ## Install
 

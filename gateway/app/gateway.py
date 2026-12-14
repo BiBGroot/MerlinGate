@@ -44,7 +44,7 @@ def require_authentication():
             and hmac.compare_digest(supplied.password or "", password)):
         return None
     return (jsonify({"error": "Authentication required"}), 401,
-            {"WWW-Authenticate": 'Basic realm="Mihomo Gateway", charset="UTF-8"'})
+            {"WWW-Authenticate": 'Basic realm="MerlinGate", charset="UTF-8"'})
 
 
 def load_settings():

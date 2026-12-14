@@ -1,5 +1,5 @@
 [Unit]
-Description=Discover LAN devices for Mihomo gateway
+Description=Discover LAN devices for MerlinGate
 After=network-online.target
 
 [Service]

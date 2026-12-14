@@ -52,7 +52,7 @@ if [ ! -f /etc/mihomo-gateway/tls/server.key ] || [ ! -f /etc/mihomo-gateway/tls
   openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
     -keyout /etc/mihomo-gateway/tls/server.key \
     -out /etc/mihomo-gateway/tls/server.crt \
-    -subj "/CN=$GATEWAY_IP/O=Mihomo Gateway" \
+    -subj "/CN=$GATEWAY_IP/O=MerlinGate" \
     -addext "subjectAltName=IP:$GATEWAY_IP,DNS:mihomo-gateway.local"
 fi
 chmod 600 /etc/mihomo-gateway/tls/server.key

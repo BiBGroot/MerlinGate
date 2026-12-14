@@ -1,5 +1,5 @@
 [Unit]
-Description=Distribute Mihomo gateway receive processing
+Description=Distribute MerlinGate receive processing
 After=network-online.target
 
 [Service]

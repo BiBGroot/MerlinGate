@@ -2,18 +2,16 @@
 
 The release deployment uses two matching assets:
 
-- `mihomo-merlin-gateway-debian13-pve-amd64-VERSION.tar.zst`: a complete Debian 13 PVE LXC template with Mihomo, the management service, nftables integration, monitoring, discovery, backup tooling, and systemd units preinstalled;
-- `mihomo-merlin-gateway-merlin-VERSION.tar.gz`: the paired Asuswrt-Merlin installer, uninstaller, and policy-routing runtime.
+- `merlingate-debian13-pve-amd64-v0.4.0.tar.zst`: a complete Debian 13 PVE LXC template with Mihomo, the management service, nftables integration, monitoring, discovery, backup tooling, and systemd units preinstalled;
+- `merlingate-merlin-v0.4.0.tar.gz`: the paired Asuswrt-Merlin installer, uninstaller, and policy-routing runtime.
 
 Both sides are required. The PVE container supplies the full Linux TPROXY data plane. Merlin selects devices, preserves the ASUS router's Wi-Fi and normal routing role, and sends only selected traffic to the container.
 
-The `v0.3.4` template includes sortable monitoring tables, all-line probe completion tracking, the aligned bilingual operations console, persistent per-device traffic collection, and the cold-start fix for `connections: null`. Earlier v0.3.3 archives do not include the probe completion fix. The release workflow builds the root filesystem from tagged source, without exporting the private reference VM or its credentials. Download matching assets and `SHA256SUMS` from [v0.3.4](https://github.com/BiBGroot/mihomo-merlin-gateway/releases/tag/v0.3.4). A [complete VM disk](pve-vm-deployment.md) is also available if you prefer a separate guest kernel.
+The MerlinGate v0.4.0 template includes device outlet groups, path diagnostics and traffic accounting. The release workflow builds the root filesystem from tagged source, without exporting the private reference VM or its credentials. Download matching assets and `SHA256SUMS` from [v0.4.0](https://github.com/BiBGroot/MerlinGate/releases/tag/v0.4.0). A [complete VM disk](pve-vm-deployment.md) is also available if you prefer a separate guest kernel.
 
 Independent Debian hosts do not need the template. Follow the native `scripts/install-gateway.sh` procedure in the main README instead.
 
-Release assets represent the code packaged for that release, not the current main branch. Existing archives may predate the SmartDNS/real-IP DNS implementation. Before upgrading, review the native installer and [reliability notes](reliability.md); do not assume that an older preinstalled template contains the current services. This documentation update does not rebuild release archives.
-
-The v0.3.2 build includes SmartDNS, the validated routing-list updater, list and RPS units, real-IP DNS generation, and the latest maintenance fixes. Building a template does not start its gateway services or change the reference deployment. The first-run setup downloads routing lists and starts services only inside the newly created container. The release workflow checks source scripts and Python syntax, verifies the compressed core download, and runs the packaged core's version command before archiving. A successful workflow build is not a live PVE restore test.
+Use the same tag for both sides. Review the [reliability notes](reliability.md) before upgrading. Building a template does not start its gateway services or change the reference deployment. The first-run setup downloads routing lists and starts services only inside the newly created container. The release workflow checks source scripts and Python syntax, verifies the compressed core download, and runs the packaged core's version command before archiving. A successful workflow build is not a live PVE restore test.
 
 ## Requirements
 
@@ -38,7 +36,7 @@ On the PVE host, download the three Release assets and verify them:
 ```sh
 sha256sum -c SHA256SUMS
 install -m 0644 \
-  mihomo-merlin-gateway-debian13-pve-amd64-VERSION.tar.zst \
+  merlingate-debian13-pve-amd64-v0.4.0.tar.zst \
   /var/lib/vz/template/cache/
 ```
 
@@ -46,8 +44,8 @@ Create a dedicated privileged container. Adjust the storage, bridge, address, ga
 
 ```sh
 pct create 102 \
-  local:vztmpl/mihomo-merlin-gateway-debian13-pve-amd64-VERSION.tar.zst \
-  --hostname mihomo-gateway \
+  local:vztmpl/merlingate-debian13-pve-amd64-v0.4.0.tar.zst \
+  --hostname merlingate \
   --ostype debian \
   --unprivileged 0 \
   --features nesting=1,keyctl=1 \
@@ -92,15 +90,15 @@ pct exec 102 -- ip route show table 100
 Copy the matching Merlin archive to the router:
 
 ```sh
-scp mihomo-merlin-gateway-merlin-VERSION.tar.gz admin@192.168.50.1:/tmp/
+scp merlingate-merlin-v0.4.0.tar.gz admin@192.168.50.1:/tmp/
 ```
 
 On the router:
 
 ```sh
 cd /tmp
-tar -xzf mihomo-merlin-gateway-merlin-VERSION.tar.gz
-cd mihomo-merlin-gateway-VERSION
+tar -xzf merlingate-merlin-v0.4.0.tar.gz
+cd merlingate-v0.4.0
 
 env \
   GATEWAY_IP=192.168.50.2 \

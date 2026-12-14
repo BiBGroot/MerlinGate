@@ -1,5 +1,5 @@
 [Unit]
-Description=Update Mihomo gateway routing lists
+Description=Update MerlinGate routing lists
 After=network-online.target
 
 [Service]

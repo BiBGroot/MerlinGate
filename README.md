@@ -1,6 +1,6 @@
-# Mihomo Merlin Gateway
+# MerlinGate
 
-A lightweight, self-hosted gateway that preserves the optimized Wi-Fi and routing capabilities of a supported ASUS/Broadcom router while adding a complete Linux-based Mihomo TPROXY data plane. Asuswrt-Merlin decides **which LAN devices** are redirected; Debian and Mihomo handle transparent proxying, routing rules, subscriptions, policy sets, monitoring, and the management UI.
+MerlinGate is a lightweight, self-hosted gateway that preserves the optimized Wi-Fi and routing capabilities of a supported ASUS/Broadcom router while adding a complete Linux-based Mihomo TPROXY data plane. Asuswrt-Merlin decides **which LAN devices** are redirected; Debian and Mihomo handle transparent proxying, routing rules, subscriptions, policy sets, monitoring, and the management UI.
 
 The project resolves a practical trade-off: replacing an ASUS router with a general-purpose routing platform may give the operator full Linux transparent-proxy primitives but can give up the vendor-tuned Broadcom wireless stack, hardware integration, AiMesh, and familiar router management. Keeping Asuswrt-Merlin preserves those strengths, but the router firmware and kernel may not expose the complete TPROXY environment required by a modern Mihomo gateway. This design separates those responsibilities instead of forcing one device to do both.
 
@@ -50,7 +50,7 @@ The practical result is selective transparent proxying for devices that cannot r
 
 For a household, home lab, or small development organization, this lowers both deployment cost and configuration complexity. The operator can reuse the existing high-performance ASUS wireless router and add a low-cost Debian machine or PVE VM instead of buying and maintaining a second high-end routing platform. Client gateways do not need to be changed individually, proxy software does not need to be installed on every endpoint, and device policy, subscriptions, rules, health, traffic, and fail-open state are managed in one workflow. The integration uses supported Asuswrt-Merlin JFFS hooks and can be removed without replacing the router's core network role.
 
-![Sanitized Mihomo gateway dashboard](docs/assets/dashboard-sanitized.png)
+![Sanitized MerlinGate dashboard](docs/assets/dashboard-sanitized.png)
 
 _English dashboard rendered from the current frontend with a local documentation fixture. All node names, addresses, device identities, traffic figures, and status values are examples, including the simulated collector coverage warning. This image is not evidence of production health._
 
@@ -230,7 +230,7 @@ The Merlin package is part of the supported deployment, not an optional example.
 
 Follow [PVE LXC release deployment](docs/pve-lxc-deployment.md) to restore the template, initialize the gateway, and install the matching Merlin package. Use assets from the same version and verify `SHA256SUMS` before installation.
 
-For an isolated guest kernel, use the [PVE Cloud-Init VM disk](docs/pve-vm-deployment.md). [v0.3.4](https://github.com/BiBGroot/mihomo-merlin-gateway/releases/tag/v0.3.4) rebuilds both installation formats with sortable monitoring tables and the fix that tracks **Probe all** through actual completion. Neither image contains deployment credentials. Older release archives remain snapshots of their original code.
+For an isolated guest kernel, use the [PVE Cloud-Init VM disk](docs/pve-vm-deployment.md). [v0.4.0](https://github.com/BiBGroot/MerlinGate/releases/tag/v0.4.0) pairs both images with the Merlin package for device outlet groups, path diagnostics and DNS recovery. Existing installations retain their `mihomo-gateway` unit names, paths and configuration. The rename requires no migration. Neither image contains deployment credentials. Older release archives remain snapshots of their original code.
 
 The PVE template is for x86-64 privileged LXC on a dedicated gateway container. Independent Debian hosts should use the native installation below.
 
@@ -247,8 +247,8 @@ Binary provenance and updates remain the administrator's responsibility.
 ### 2. Install Debian services
 
 ```sh
-git clone https://github.com/BiBGroot/mihomo-merlin-gateway.git
-cd mihomo-merlin-gateway
+git clone https://github.com/BiBGroot/MerlinGate.git
+cd MerlinGate
 
 sudo env \
   GATEWAY_IP=192.168.50.2 \
@@ -269,16 +269,16 @@ Open `https://GATEWAY_IP:9091/`, verify the certificate address, and sign in. Ad
 Copy the router-side files from the cloned repository to Merlin:
 
 ```sh
-ssh admin@192.168.50.1 'mkdir -p /tmp/mihomo-merlin-gateway/scripts /tmp/mihomo-merlin-gateway/merlin'
+ssh admin@192.168.50.1 'mkdir -p /tmp/merlingate/scripts /tmp/merlingate/merlin'
 scp scripts/install-merlin.sh scripts/uninstall-merlin.sh \
-  admin@192.168.50.1:/tmp/mihomo-merlin-gateway/scripts/
-scp merlin/bypass-pbr admin@192.168.50.1:/tmp/mihomo-merlin-gateway/merlin/
+  admin@192.168.50.1:/tmp/merlingate/scripts/
+scp merlin/bypass-pbr admin@192.168.50.1:/tmp/merlingate/merlin/
 ```
 
 Then open a Merlin SSH session and run:
 
 ```sh
-cd /tmp/mihomo-merlin-gateway
+cd /tmp/merlingate
 env \
   GATEWAY_IP=192.168.50.2 \
   WEB_AUTH_USER=admin \

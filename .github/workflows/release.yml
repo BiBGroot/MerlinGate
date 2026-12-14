@@ -29,7 +29,7 @@ jobs:
           mkdir -p dist
           sudo env PACKAGE_BUNDLE="$PWD/dist/vm-packages.tar" ./scripts/build-pve-template.sh \
             "$version" \
-            "$PWD/dist/mihomo-merlin-gateway-debian13-pve-amd64-${version}.tar.zst"
+            "$PWD/dist/merlingate-debian13-pve-amd64-${version}.tar.zst"
           sudo chown -R "$USER:$USER" dist
 
       - name: Build and boot-check PVE VM image
@@ -38,10 +38,10 @@ jobs:
           set -euo pipefail
           version="${GITHUB_REF_NAME:-manual-${GITHUB_SHA::7}}"
           sudo ./scripts/build-pve-vm.sh "$version" \
-            "$PWD/dist/mihomo-merlin-gateway-debian13-pve-amd64-${version}.tar.zst" \
+            "$PWD/dist/merlingate-debian13-pve-amd64-${version}.tar.zst" \
             "$PWD/dist/vm-packages.tar" \
-            "$PWD/dist/mihomo-merlin-gateway-debian13-pve-vm-amd64-${version}.qcow2"
-          sudo ./scripts/smoke-pve-vm.sh "$PWD/dist/mihomo-merlin-gateway-debian13-pve-vm-amd64-${version}.qcow2"
+            "$PWD/dist/merlingate-debian13-pve-vm-amd64-${version}.qcow2"
+          sudo ./scripts/smoke-pve-vm.sh "$PWD/dist/merlingate-debian13-pve-vm-amd64-${version}.qcow2"
           sudo chown -R "$USER:$USER" dist
 
       - name: Build Merlin package
@@ -49,25 +49,25 @@ jobs:
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME:-manual-${GITHUB_SHA::7}}"
-          root="mihomo-merlin-gateway-${version}"
+          root="merlingate-${version}"
           mkdir -p "dist/${root}/scripts" "dist/${root}/merlin"
           cp scripts/install-merlin.sh scripts/uninstall-merlin.sh "dist/${root}/scripts/"
           cp merlin/bypass-pbr "dist/${root}/merlin/"
           cp docs/merlin-release-readme.md "dist/${root}/README.md"
           cp LICENSE "dist/${root}/"
-          tar -C dist -czf "dist/mihomo-merlin-gateway-merlin-${version}.tar.gz" "${root}"
+          tar -C dist -czf "dist/merlingate-merlin-${version}.tar.gz" "${root}"
           cd dist
           sha256sum \
-            "mihomo-merlin-gateway-debian13-pve-amd64-${version}.tar.zst" \
-            "mihomo-merlin-gateway-merlin-${version}.tar.gz" \
-            "mihomo-merlin-gateway-debian13-pve-vm-amd64-${version}.qcow2" \
+            "merlingate-debian13-pve-amd64-${version}.tar.zst" \
+            "merlingate-merlin-${version}.tar.gz" \
+            "merlingate-debian13-pve-vm-amd64-${version}.qcow2" \
             > SHA256SUMS
           rm -rf "$root"
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: mihomo-merlin-gateway-${{ github.ref_name }}
+          name: merlingate-${{ github.ref_name }}
           path: |
             dist/*.tar.zst
             dist/*.tar.gz
@@ -87,5 +87,5 @@ jobs:
             dist/*.qcow2 \
             dist/SHA256SUMS \
             --generate-notes \
-            --title "Mihomo Merlin Gateway $GITHUB_REF_NAME" \
-            --notes "Choose the Debian 13 PVE LXC template or the boot-checked Cloud-Init VM disk, then install the matching Merlin package. Read docs/pve-lxc-deployment.md or docs/pve-vm-deployment.md. Includes all-line probe completion tracking and sortable monitoring tables. Independent Debian hosts can use scripts/install-gateway.sh."
+            --title "MerlinGate $GITHUB_REF_NAME" \
+            --notes "Choose the Debian 13 PVE LXC template or the boot-checked Cloud-Init VM disk, then install the matching Merlin package. Read docs/pve-lxc-deployment.md or docs/pve-vm-deployment.md. Includes separate device outlet groups, path diagnostics and DNS recovery after WAN outages. Existing service names and data paths are unchanged. Independent Debian hosts can use scripts/install-gateway.sh."
