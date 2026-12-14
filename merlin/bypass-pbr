@@ -12,6 +12,7 @@ CHAIN=BYPASS_PBR
 DNS_CHAIN=BYPASS_DNS
 IPV6_CHAIN=BYPASS_IPV6
 SET=BYPASS_PROXY
+PAIRS=BYPASS_BINDINGS
 LOCK=/tmp/bypass-pbr.lock
 STATE=/tmp/bypass-pbr.state
 
@@ -47,6 +48,14 @@ cleanup_ipv6() {
   fi
 }
 
+clear_redirected_dns() {
+  [ -x /usr/sbin/conntrack ] || return 0
+  for proto in tcp udp; do
+    /usr/sbin/conntrack -D -f ipv4 -p "$proto" -s "$1" -r "$VM" \
+      --orig-port-dst 53 --reply-port-src 1053 >/dev/null 2>&1 || true
+  done
+}
+
 cleanup() {
   rm -f /tmp/bypass-pbr.recovery
   while iptables -t mangle -D PREROUTING -j "$CHAIN" 2>/dev/null; do :; done
@@ -58,14 +67,9 @@ cleanup() {
   while iptables -t nat -D POSTROUTING -m set --match-set "$SET" src -d "$VM" -p tcp --dport 1053 -j MASQUERADE 2>/dev/null; do :; done
   while iptables -t nat -D POSTROUTING -m set --match-set "$SET" src -d "$VM" -p udp --dport 1053 -j MASQUERADE 2>/dev/null; do :; done
   # Removing NAT rules does not invalidate previously translated DNS flows.
-  if [ -x /usr/sbin/conntrack ]; then
-    for client_ip in $(ipset save "$SET" 2>/dev/null | awk '$1 == "add" {print $3}'); do
-      for proto in tcp udp; do
-        /usr/sbin/conntrack -D -f ipv4 -p "$proto" -s "$client_ip" -r "$VM" \
-          --orig-port-dst 53 --reply-port-src 1053 >/dev/null 2>&1 || true
-      done
-    done
-  fi
+  for client_ip in $(ipset save "$SET" 2>/dev/null | awk '$1 == "add" {print $3}'); do
+    clear_redirected_dns "$client_ip"
+  done
   cleanup_ipv6
   while ip rule del fwmark "$MARK" table "$TABLE" 2>/dev/null; do :; done
   ip route flush table "$TABLE" 2>/dev/null || true
@@ -179,23 +183,55 @@ if ! grep -q '^active:' "$STATE" 2>/dev/null; then
     exit 0
   fi
 fi
-curl_api --data-binary @/var/lib/misc/dnsmasq.leases "https://$VM:9091/api/leases" >/dev/null 2>&1 || true
+# Only a reachable neighbor is a live sighting. Never replay STALE entries.
+{
+  cat /var/lib/misc/dnsmasq.leases 2>/dev/null
+  printf '\n'
+  ip -4 neigh show dev "$LAN_BRIDGE" | awk '$2 == "lladdr" && $NF == "REACHABLE" {print "neighbor", $3, $1}'
+} | curl_api --data-binary @- "https://$VM:9091/api/leases" >/dev/null || probe_failed "device sync failed"
 curl_api -H 'Content-Type: application/json' --data-binary @/tmp/clientlist.json "https://$VM:9091/api/clientlist" >/dev/null 2>&1 || true
 curl_api -H 'Content-Type: application/json' --data-binary @/jffs/nmp_cl_json.js "https://$VM:9091/api/networkmap" >/dev/null 2>&1 || true
 policy=$(curl_api "https://$VM:9091/api/router-policy") || probe_failed "policy fetch failed (curl=$?)"
 rm -f "$FAILURES"
 proxy_macs=$(printf '%s\n' "$policy" | sed -n 's/^mac:\([0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]\)$/\1/p')
 
-ipset create ${SET}_NEW hash:ip family inet -exist || { cleanup; exit 1; }
-ipset flush ${SET}_NEW || { cleanup; exit 1; }
+# Pair filtering runs in PREROUTING where the original Ethernet source is visible.
+# Keep the IP-only set for POSTROUTING and DNS conntrack cleanup.
+old_pairs=$(ipset save "$PAIRS" 2>/dev/null | awk '$1 == "add" {print $3}')
+ipset create "$PAIRS" hash:ip,mac family inet -exist || probe_failed "IP/MAC set unsupported"
+ipset create "${PAIRS}_NEW" hash:ip,mac family inet -exist || probe_failed "binding staging failed"
+ipset flush "${PAIRS}_NEW" || probe_failed "binding staging failed"
+ipset create "${SET}_NEW" hash:ip family inet -exist || probe_failed "IP staging failed"
+ipset flush "${SET}_NEW" || probe_failed "IP staging failed"
+for entry in $policy; do
+  case "$entry" in
+    pair:*)
+      pair=${entry#pair:}
+      ipset add "${PAIRS}_NEW" "$pair" || probe_failed "invalid IP/MAC binding"
+      ipset add "${SET}_NEW" "${pair%%,*}" || probe_failed "duplicate device address"
+      ;;
+  esac
+done
 for ip in $policy; do
-  if echo "$ip" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; then
-    ipset add ${SET}_NEW "$ip" -exist || { cleanup; log_state "fail-open: device set update failed"; exit 1; }
+  case "$ip" in
+    mac:*|pair:*) continue ;;
+  esac
+  ipset test "${SET}_NEW" "$ip" >/dev/null 2>&1 || probe_failed "missing MAC binding"
+done
+ipset create "$SET" hash:ip family inet -exist || probe_failed "IP set unavailable"
+ipset swap "${PAIRS}_NEW" "$PAIRS" || probe_failed "binding swap failed"
+if ! ipset swap "${SET}_NEW" "$SET"; then
+  ipset swap "${PAIRS}_NEW" "$PAIRS" || cleanup
+  probe_failed "IP swap failed"
+fi
+ipset destroy "${PAIRS}_NEW" 2>/dev/null || true
+ipset destroy "${SET}_NEW" 2>/dev/null || true
+
+for pair in $old_pairs; do
+  if ! ipset test "$PAIRS" "$pair" >/dev/null 2>&1; then
+    clear_redirected_dns "${pair%%,*}"
   fi
 done
-ipset create "$SET" hash:ip family inet -exist || { cleanup; exit 1; }
-ipset swap ${SET}_NEW "$SET" || { cleanup; exit 1; }
-ipset destroy ${SET}_NEW 2>/dev/null || true
 
 device_count=$(ipset list "$SET" 2>/dev/null | sed -n 's/^Number of entries: //p')
 [ -n "$device_count" ] || device_count=0
@@ -251,6 +287,17 @@ if ! dns_rules_complete; then
     exit 0
   fi
 fi
+
+for table_chain in "mangle:$CHAIN" "nat:$DNS_CHAIN"; do
+  table=${table_chain%:*}
+  chain=${table_chain#*:}
+  if ! iptables -t "$table" -C "$chain" -m set ! --match-set "$PAIRS" src,src -j RETURN 2>/dev/null &&
+     ! iptables -t "$table" -I "$chain" 1 -m set ! --match-set "$PAIRS" src,src -j RETURN; then
+    cleanup
+    log_state "fail-open: IP/MAC guard unavailable"
+    exit 0
+  fi
+done
 
 if ! ip route replace default via "$VM" dev "$LAN_BRIDGE" table "$TABLE" || \
    ! ip route show table "$TABLE" | grep -q "^default via $VM dev $LAN_BRIDGE"; then

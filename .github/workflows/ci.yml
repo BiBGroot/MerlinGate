@@ -13,6 +13,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install checks
-        run: sudo apt-get update && sudo apt-get install -y shellcheck python3-yaml
+        run: sudo apt-get update && sudo apt-get install -y shellcheck python3-yaml python3-flask
       - name: Validate
         run: ./scripts/check.sh
+      - name: Check MAC policy reconciliation
+        run: /usr/bin/python3 -m unittest discover -s tests -p test_bindings.py

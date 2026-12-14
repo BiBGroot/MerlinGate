@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 import fcntl
+import ipaddress
 import json
 import os
 import re
@@ -19,6 +20,7 @@ EXCLUDED = {
 
 
 def main():
+    started = int(time.time())
     output = subprocess.run(
         ["nmap", "-sn", "-n", "-PR", NETWORK, "-oX", "-"],
         capture_output=True, check=True, timeout=45,
@@ -34,24 +36,69 @@ def main():
         hostname = host.find("hostnames/hostname")
         rows.append({"mac": mac, "ip": ip, "name": hostname.get("name") if hostname is not None else "Unknown device"})
 
-    now = int(time.time())
+    merge_clients(rows, "nmap", started)
+
+
+def load_clients():
+    try:
+        with open(CLIENTS, encoding="utf-8") as handle:
+            return json.load(handle)
+    except FileNotFoundError:
+        return []
+
+
+def valid_address(ip):
+    try:
+        address = ipaddress.IPv4Address(ip)
+    except ValueError:
+        return False
+    network = ipaddress.IPv4Network(NETWORK, strict=False)
+    return (address in network and ip not in EXCLUDED
+            and address not in (network.network_address, network.broadcast_address))
+
+
+def merge_clients(rows, source, observed=None):
+    # A lease is an assignment, not proof of current presence.
+    now = int(time.time()) if observed is None else observed
+    live = source in ("neighbor", "nmap")
     with open(LOCK, "w", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            current_rows = json.load(open(CLIENTS, encoding="utf-8"))
-        except Exception:
-            current_rows = []
-        current = {x.get("mac", "").upper(): x for x in current_rows if x.get("mac")}
+        current = {x["mac"].upper(): x for x in load_clients()}
+        if source == "dhcp":
+            # Forget the previous lease marker after removal, retaining the MAC policy.
+            leased = {row["mac"].upper() for row in rows}
+            for key, old in current.items():
+                if key not in leased:
+                    old.pop("lease_ip", None)
         for row in rows:
-            old = current.get(row["mac"], {})
-            sources = sorted(set(old.get("sources", [])) | {"nmap"})
-            current[row["mac"]] = {
-                "mac": row["mac"],
-                "ip": row["ip"],
-                "name": old.get("name") if old.get("name") not in (None, "Unknown device") else row["name"],
-                "last_seen": now,
-                "sources": sources,
-            }
+            mac, ip = row["mac"].upper(), row["ip"]
+            if not re.fullmatch(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}", mac) or not valid_address(ip):
+                continue
+            if mac not in current and source in ("router", "networkmap"):
+                continue
+            item = current.setdefault(mac, {"mac": mac, "name": "Unknown device", "ip": ""})
+            if row.get("name") and row["name"] != "Unknown device":
+                item["name"] = row["name"]
+            item["sources"] = sorted(set(item.get("sources", [])) | {source})
+            if "bound_at" not in item:
+                item["last_seen"] = 0
+            if source == "dhcp":
+                if item.get("lease_ip") == ip:
+                    continue
+                item["lease_ip"] = ip
+            elif not live:
+                continue
+            # A discovery job started before a new binding must not undo it.
+            owners = [x for x in current.values() if x.get("ip") == ip and x is not item]
+            if any(x.get("bound_at", 0) > now for x in [item, *owners]):
+                continue
+            for other in owners:
+                other.update(ip="", bound_at=now, last_seen=0)
+            if item.get("ip") != ip:
+                item["last_seen"] = 0
+            item.update(ip=ip, bound_at=now)
+            if live:
+                item["last_seen"] = now
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=ROOT, delete=False) as handle:
             json.dump(list(current.values()), handle, ensure_ascii=False)
             candidate = handle.name

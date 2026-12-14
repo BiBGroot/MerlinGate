@@ -13,3 +13,11 @@ Configuration saves validate the candidate and prepare operation-specific rollba
 The router allows up to 30 seconds for the gateway health response, accommodating the endpoint's bounded sequential checks. Other API calls retain their four-second timeout. A health failure can therefore take longer to detect than a simple connection refusal.
 
 For an online maintenance update, validate staged files, atomically rename them, and send HUP only to the Gunicorn master to replace workers gracefully. Do not restart Mihomo, SmartDNS, or networking, run the list updater, or reload packet-processing rules merely to load management code. Existing data-plane connections remain in place; client application behavior still requires observation.
+
+## Device address changes
+
+For an existing installation, update Debian's `gateway/app/discover.py` and `gateway/app/gateway.py` together and reload the web workers first. Then update `merlin/bypass-pbr` on a router supporting `hash:ip,mac` and iptables set matching with `src,src`. The new router script requires the paired policy response. Roll back Merlin first if needed. Older templates predating this change require the same upgrade.
+
+After a client reconnects, a changed lease or a reachable neighbor can supply its new address on the next one-minute sync. If neither is available, allow for Debian's periodic ARP discovery and another sync. Check `ipset save BYPASS_BINDINGS` and `cat /tmp/bypass-pbr.state` on Merlin, then verify a new connection from the client. The device count includes retained bindings and does not indicate current Wi-Fi association.
+
+An unrelated client reusing an old IP cannot inherit steering through that pair. MAC matching does not protect against deliberate spoofing. If the private MAC rotates, verify the new identity before assigning a policy. Existing sessions may require reconnection.

@@ -33,7 +33,9 @@ Port `1053` belongs to SmartDNS. Chinese-domain queries use its CN upstream grou
 - The Flask/Gunicorn management service manages Mihomo only through the local Controller endpoint.
 - A generated configuration must pass `mihomo -t` validation before it is replaced atomically; a failed application restores the previous configuration.
 - Merlin uses HTTP Basic authentication to retrieve device policies and report health state.
-- nmap performs ARP-based host discovery and does not scan ports.
+- nmap performs ARP-based host discovery and does not scan ports. Merlin also reports DHCP assignments and REACHABLE neighbors. Replaying an unchanged lease cannot refresh the last-seen timestamp or undo a newer ARP observation.
+- The saved MAC owns the device mode and outlet group. Both resolve from the same inventory snapshot. Sleeping devices retain their last known pair. Reassignment clears the previous owner's IP while preserving its policy.
+- Merlin checks the source IP and MAC together in `BYPASS_PBR` and `BYPASS_DNS` before marking traffic or redirecting DNS. Debian updates the device sets when resolved addresses change without restarting Mihomo.
 - SQLite stores line-quality and DNS-quality history. nftables and the Controller provide real-time per-device traffic, DNS packet counts, current egress distribution, encrypted-DNS observations, and UDP 443 observations. Audit and fail-open events use JSONL.
 - A separate passive Ethernet collector stores per-MAC cumulative IPv4 TCP/UDP packet bytes in SQLite, including CN fast-path traffic. It reads Controller metadata and core logs for classification, preserves unclassified bytes, reports collection gaps and never changes the packet-processing rules. See [accounting scope](observability.md).
 

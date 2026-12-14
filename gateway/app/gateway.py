@@ -14,13 +14,12 @@ import urllib.parse
 import urllib.request
 
 import yaml
+from discover import load_clients, merge_clients, valid_address
 from flask import Flask, jsonify, request, send_from_directory
 
 ROOT = "/etc/mihomo-gateway"
 SETTINGS = f"{ROOT}/settings.json"
 CONFIG = f"{ROOT}/config.yaml"
-CLIENTS = f"{ROOT}/clients.json"
-CLIENTS_LOCK = f"{ROOT}/clients.lock"
 MONITOR_DB = "/var/lib/mihomo-gateway/monitor.db"
 AUDIT_LOG = "/var/log/mihomo-gateway/audit.jsonl"
 ROUTER_STATUS = "/var/lib/mihomo-gateway/router-status.json"
@@ -93,48 +92,18 @@ def audit_device_changes(before, after):
             audit_event("device_policy", f"{mac}: {describe(left)} → {describe(right)}")
 
 
-def load_clients():
-    try:
-        with open(CLIENTS, encoding="utf-8") as handle:
-            return json.load(handle)
-    except Exception:
-        return []
+def device_bindings(settings):
+    selected = {mac.upper() for group in settings["devices"].values() for mac in group}
+    owners = {}
+    for row in load_clients():
+        ip = row.get("ip")
+        if ip and valid_address(ip):
+            owners.setdefault(ip, set()).add(row["mac"].upper())
+    return {mac: ip for ip, macs in owners.items() if len(macs) == 1
+            for mac in macs if mac in selected}
 
 
-def save_clients(rows):
-    rows = [x for x in rows if x.get("ip") not in (ROUTER_IP, GATEWAY_IP)]
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=ROOT, delete=False) as handle:
-        json.dump(rows, handle, ensure_ascii=False)
-        candidate = handle.name
-    os.replace(candidate, CLIENTS)
-
-
-def merge_clients(rows, source):
-    now = int(time.time())
-    with open(CLIENTS_LOCK, "w", encoding="utf-8") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        current = {x.get("mac", "").upper(): x for x in load_clients() if x.get("mac")}
-        for row in rows:
-            key = row.get("mac", "").upper()
-            if not re.fullmatch(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}", key) or not row.get("ip"):
-                continue
-            old = current.get(key, {})
-            name = row.get("name")
-            if not name or name == "Unknown device":
-                name = old.get("name", "Unknown device")
-            sources = sorted(set(old.get("sources", [])) | {source})
-            current[key] = {
-                "mac": key,
-                "ip": row["ip"],
-                "name": name,
-                "last_seen": now,
-                "sources": sources,
-            }
-        save_clients(list(current.values()))
-
-
-def resolve_device_ips(settings):
-    clients = {x.get("mac", "").upper(): x.get("ip") for x in load_clients()}
+def resolve_device_ips(settings, clients):
     devices = settings.get("devices", {})
     return {
         mode: [clients[x.upper()] for x in devices.get(mode, []) if x.upper() in clients]
@@ -274,8 +243,10 @@ def add_device_group_routes(config, manual_nodes, providers):
     config["rules"] = group_rules + base_rules
 
 
-def write_devices(settings):
-    devices = resolve_device_ips(settings)
+def write_devices(settings, bindings=None, reload_firewall=False):
+    if bindings is None:
+        bindings = device_bindings(settings)
+    devices = resolve_device_ips(settings, bindings)
     rule = ", ".join(devices["rule"]) or "192.0.2.1"
     glob = ", ".join(devices["global"]) or "192.0.2.1"
     content = f"RULE_DEVICES='{rule}'\nGLOBAL_DEVICES='{glob}'\n"
@@ -286,10 +257,13 @@ def write_devices(settings):
             mode: [mac for mac in settings["devices"].get(mode, []) if mac.upper() in members]
             for mode in ("rule", "global")
         }
-        for mode, addresses in resolve_device_ips({"devices": selected}).items():
+        for mode, addresses in resolve_device_ips({"devices": selected}, bindings).items():
             content += f"{group.upper()}_{mode.upper()}='{', '.join(addresses)}'\n"
     path = f"{ROOT}/devices.conf"
-    old = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+    old = ""
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as current:
+            old = current.read()
     if content == old:
         return False
     candidate = path + ".new"
@@ -297,7 +271,28 @@ def write_devices(settings):
         handle.write(content)
         handle.flush()
         os.fsync(handle.fileno())
-    os.replace(candidate, path)
+    if not reload_firewall:
+        os.replace(candidate, path)
+        return True
+
+    # Preserve the old inode so rollback does not require another file write.
+    backup = path + f".previous.{os.getpid()}"
+    had_previous = os.path.exists(path)
+    if had_previous:
+        os.link(path, backup)
+    try:
+        os.replace(candidate, path)
+        try:
+            subprocess.run(["systemctl", "reload", "mihomo-gateway-firewall"], check=True, timeout=15)
+        except Exception:
+            if had_previous:
+                os.replace(backup, path)
+            else:
+                os.unlink(path)
+            raise
+    finally:
+        if os.path.exists(backup):
+            os.unlink(backup)
     return True
 
 
@@ -748,7 +743,7 @@ def device_inspector(mac):
     if not re.fullmatch(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}", mac):
         return jsonify(error="Invalid device MAC"), 400
     client = next((row for row in load_clients() if row.get("mac", "").upper() == mac), None)
-    if client is None:
+    if not client or not client.get("ip"):
         return jsonify(error="Device has no current address"), 404
     settings = load_settings()
     group = next((name for name, members in settings.get("device_groups", {}).items()
@@ -957,15 +952,12 @@ def router_policy():
     with open(APPLY_LOCK, "w", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         settings = load_settings()
-        if write_devices(settings):
-            subprocess.run(["systemctl", "restart", "mihomo-gateway-firewall"], check=True, timeout=15)
-        devices = resolve_device_ips(settings)
-        selected = {value.upper() for values in settings.get("devices", {}).values() for value in values}
-        macs = sorted({
-            row.get("mac", "").upper() for row in load_clients()
-            if row.get("ip") and row.get("mac", "").upper() in selected
-        })
-    rows = devices["rule"] + devices["global"] + [f"mac:{value}" for value in macs]
+        bindings = device_bindings(settings)
+        devices = resolve_device_ips(settings, bindings)
+        write_devices(settings, bindings, reload_firewall=True)
+    rows = devices["rule"] + devices["global"]
+    rows.extend(f"mac:{mac}" for mac in sorted(bindings))
+    rows.extend(f"pair:{ip},{mac}" for mac, ip in sorted(bindings.items()))
     return "\n".join(rows) + "\n", 200, {"Content-Type": "text/plain"}
 
 
@@ -993,12 +985,16 @@ def router_status():
 
 @app.post("/api/leases")
 def leases():
-    rows = []
+    rows, neighbors = [], []
     for line in request.get_data(as_text=True).splitlines():
         parts = line.split()
-        if len(parts) >= 4:
+        if len(parts) == 3 and parts[0] == "neighbor":
+            neighbors.append({"mac": parts[1], "ip": parts[2]})
+        elif len(parts) >= 4 and parts[0].isdigit():
             rows.append({"mac": parts[1].upper(), "ip": parts[2], "name": parts[3] if parts[3] != "*" else "Unknown device"})
     merge_clients(rows, "dhcp")
+    if neighbors:
+        merge_clients(neighbors, "neighbor")
     return jsonify(ok=True)
 
 

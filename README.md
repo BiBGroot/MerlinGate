@@ -141,10 +141,10 @@ Merlin does not run Mihomo. Its script performs device selection, policy routing
 Every minute it:
 
 1. Authenticates to the Debian API over HTTPS.
-2. Verifies the complete gateway health response.
-3. Uploads DHCP leases, the current client list, and NetworkMap data when available.
-4. Downloads source IPs for Rule Proxy and Global Proxy devices.
-5. Builds a replacement `ipset` and swaps it atomically.
+2. Checks local gateway health via `/health?scope=local`.
+3. Uploads DHCP leases and reachable LAN neighbors, plus client names when available.
+4. Downloads the IPv4 and MAC pairs for Rule Proxy and Global Proxy devices.
+5. Stages replacement IP and IP/MAC sets and swaps each into place.
 6. Atomically rebuilds `BYPASS_IPV6` and rejects forwarded IPv6 from selected device MAC addresses, preventing an IPv6 path from bypassing the IPv4 proxy policy.
 7. Ensures the `BYPASS_PBR` mangle chain and `BYPASS_DNS` nat chain are complete.
 8. DNATs ordinary TCP/UDP port 53 queries from selected clients to Debian port `1053`, with MASQUERADE preserving the Merlin conntrack return path.
@@ -307,6 +307,7 @@ On Merlin:
 ```sh
 cat /tmp/bypass-pbr.state
 ipset list BYPASS_PROXY
+ipset save BYPASS_BINDINGS
 iptables -t mangle -S BYPASS_PBR
 ip6tables -S BYPASS_IPV6
 ip rule show
@@ -362,6 +363,8 @@ Runtime files are removed. `/etc/mihomo-gateway` and `/var/backups/mihomo-gatewa
 ![Device grouping with sample devices and outlets](docs/device-outlet-groups.jpg)
 
 In **Devices**, assign each proxy-enabled device to **Dedicated** or **Subscription**, then save. Use the same selector to move a device or return it to **Ungrouped** (direct access). Membership follows the saved MAC address. A first-time save requires assigning every currently proxied device; legacy installations keep their original routing until that save.
+
+Keep a stable MAC for this Wi-Fi network. A fixed private address works. After a reboot or DHCP change, the gateway automatically follows the saved MAC once it learns the new IPv4 address and synchronizes both hosts. A different MAC needs explicit enrollment. See [address changes and upgrade order](docs/reliability.md#device-address-changes).
 
 Select each group's outlet at the top of **Devices** after applying. Dedicated uses enabled manual servers and manual Auto. Subscription uses enabled subscription providers and initially rejects proxy requests until a subscription node is selected. Each group is independent. Rule-mode direct and reject rules still apply. The existing gateway-wide Merlin fail-open behavior and shared DNS path remain in place.
 
