@@ -14,6 +14,7 @@ import urllib.parse
 import urllib.request
 
 import yaml
+import discover
 from discover import load_clients, merge_clients, valid_address
 from flask import Flask, jsonify, request, send_from_directory
 
@@ -727,7 +728,7 @@ def state():
         auto_runtime=auto_runtime,
         auto_active=runtime.get("now") == "MANUAL-AUTO",
         core=core,
-        clients=load_clients(),
+        clients=load_clients(), retention=retention(), inventory_time=int(time.time()),
         providers=provider_nodes(),
         counters=counters,
         data_plane=data_plane_status(counters),
@@ -983,6 +984,125 @@ def router_status():
     return jsonify(ok=True)
 
 
+RETENTION = {"enabled": True, "minutes": 15, "hours": 24, "days": 30}
+
+
+def retention():
+    try:
+        with open(f"{ROOT}/retention.json") as handle:
+            return json.load(handle)
+    except FileNotFoundError:
+        return RETENTION.copy()
+
+
+def policy_macs(settings):
+    return {mac.upper() for key in ("devices", "device_groups")
+            for members in settings.get(key, {}).values() for mac in members}
+
+
+def retire(rows, mac, now):
+    rows[mac] = {"mac": mac, "ip": "", "removed": now}
+
+
+def cleanup_inventory():
+    now = int(time.time())
+    marker = f"{ROOT}/inventory-cleanup"
+    if os.path.exists(marker) and now - os.stat(marker).st_mtime < 86400:
+        return
+    with open(APPLY_LOCK, "w") as lock, open(discover.LOCK, "w") as clients:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(clients, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        prefs = retention()
+        protected = policy_macs(load_settings())
+        rows = {x["mac"]: x for x in discover.inventory()}
+        expired = []
+        for mac, row in rows.items():
+            if "removed" in row:
+                continue
+            row.setdefault("first_seen", now)
+            seen = row.get("last_live") or row.get("last_seen") or row["first_seen"]
+            if (prefs["enabled"] and mac not in protected and not row.get("pinned")
+                    and now - seen >= prefs["days"] * 86400):
+                retire(rows, mac, now)
+                expired.append(mac)
+        discover.save_inventory(rows.values())
+        if expired:
+            audit_event("inventory_cleanup", ", ".join(expired))
+        with open(marker, "w"):
+            pass
+
+
+@app.post("/api/inventory")
+def manage_inventory():
+    data = request.json
+    action = data["action"]
+    with open(APPLY_LOCK, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if action == "retention":
+            prefs = {key: data[key] for key in RETENTION}
+            if (type(prefs["enabled"]) is not bool or
+                    any(type(prefs[k]) is not int or prefs[k] < 1 for k in ("minutes", "hours", "days"))
+                    or not prefs["minutes"] < prefs["hours"] * 60 <= prefs["days"] * 1440 <= 3650 * 1440):
+                raise ValueError("Invalid retention intervals")
+            with tempfile.NamedTemporaryFile("w", dir=ROOT, delete=False) as handle:
+                json.dump(prefs, handle)
+            os.replace(handle.name, f"{ROOT}/retention.json")
+            audit_event("inventory_retention", json.dumps(prefs))
+            return jsonify(ok=True)
+        before = load_settings()
+        settings = copy.deepcopy(before)
+        protected = policy_macs(before)
+        with open(discover.LOCK, "w") as clients:
+            fcntl.flock(clients, fcntl.LOCK_EX)
+            rows = {x["mac"]: x for x in discover.inventory()}
+            known = {m for m, r in rows.items() if "removed" not in r}
+            macs = set(data["macs"])
+            if not macs or not macs <= known | protected:
+                raise ValueError("Refresh the device list")
+            now = int(time.time())
+            target = data.get("target")
+            if action == "edit" and len(macs) == 1:
+                mac = next(iter(macs))
+                row = rows.setdefault(mac, {"mac": mac, "ip": "", "name": "Unknown device", "first_seen": now})
+                row.update(alias=data["alias"].strip()[:64], pinned=data["pinned"] is True)
+            elif action == "pin":
+                for mac in macs:
+                    rows.setdefault(mac, {"mac": mac, "ip": "", "name": "Unknown device", "first_seen": now})["pinned"] = True
+            elif action in ("remove", "transfer"):
+                if macs & protected and data.get("revoke") is not True:
+                    raise ValueError("Confirm policy removal")
+                if action == "transfer":
+                    if (len(macs) != 1 or not macs <= protected or target not in known - protected
+                            or not rows[target].get("ip")):
+                        raise ValueError("Invalid transfer target")
+                    source = rows.get(next(iter(macs)), {})
+                    if source.get("alias") and not rows[target].get("alias"):
+                        rows[target]["alias"] = source["alias"]
+                    if source.get("pinned"):
+                        rows[target]["pinned"] = True
+                else:
+                    target = None
+                for key in ("device_groups", "devices"):
+                    for members in settings.get(key, {}).values():
+                        if macs.intersection(m.upper() for m in members):
+                            members[:] = [m for m in members if m.upper() not in macs]
+                            if target:
+                                members.append(target)
+                for mac in macs:
+                    retire(rows, mac, now)
+                if settings != before:
+                    apply_settings_locked(settings, allow_core_restart=False)
+                    audit_device_changes(before, settings)
+            else:
+                raise ValueError("Invalid inventory action")
+            discover.save_inventory(rows.values())
+            audit_event("inventory_" + action, ", ".join(sorted(macs)) + (" -> " + target if target else ""))
+    return jsonify(ok=True)
+
+
 @app.post("/api/leases")
 def leases():
     rows, neighbors = [], []
@@ -995,6 +1115,10 @@ def leases():
     merge_clients(rows, "dhcp")
     if neighbors:
         merge_clients(neighbors, "neighbor")
+    try:
+        cleanup_inventory()
+    except Exception:
+        app.logger.exception("Inventory cleanup failed")
     return jsonify(ok=True)
 
 

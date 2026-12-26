@@ -21,3 +21,16 @@ For an existing installation, update Debian's `gateway/app/discover.py` and `gat
 After a client reconnects, a changed lease or a reachable neighbor can supply its new address on the next one-minute sync. If neither is available, allow for Debian's periodic ARP discovery and another sync. Check `ipset save BYPASS_BINDINGS` and `cat /tmp/bypass-pbr.state` on Merlin, then verify a new connection from the client. The device count includes retained bindings and does not indicate current Wi-Fi association.
 
 An unrelated client reusing an old IP cannot inherit steering through that pair. MAC matching does not protect against deliberate spoofing. If the private MAC rotates, verify the new identity before assigning a policy. Existing sessions may require reconnection.
+
+## Device retention and transfers
+
+Keep Merlin as the default gateway for both DHCP and manually addressed clients. Reserve manually chosen addresses on the router. The inventory does not require a change to the router script.
+
+- A reachable neighbor or ARP response counts as a sighting. The default online window is 15 minutes. Devices then appear offline and move to History after 24 hours. Sleep can look like absence. Unconfirmed entries have no usable current sighting and start an observation period when first recorded or upgraded.
+- Current keeps pinned, grouped and proxy-enabled devices visible even during long absences. A display name alone does not pin a device. Use Manage to unpin or select several devices and choose Pin. Changing filters clears hidden selections.
+- Retention sets the online window, history threshold and deletion age. The first successful lease upload when the daily check is due removes unmanaged records after 30 days by default. The age runs from the last observation, not from entry into History. Automatic removal can be disabled. Busy configuration locks defer the check to a later sync.
+- Remove forgets the record. Confirm separately to revoke a managed device's group, mode and pin. A minimal suppression record prevents repeated DHCP reports from recreating it. It expires after the lease disappears and at least one day has elapsed. A fresh live observation can restore an ungrouped device sooner. Removal does not block network access.
+- To replace a MAC, verify the destination in All, open Manage on the source, select an address with no existing group or proxy mode and choose Transfer policy. Confirm both MACs. The original authorization is removed. The destination inherits the mode, group and any source pin. An existing destination label takes precedence. Historical traffic stays under the original MAC.
+- Inventory operations are audited. Policy changes use the existing firewall update and Merlin synchronization path. They are rejected if the generated configuration would require a core restart.
+
+For an existing installation, deploy the matching discovery script, gateway application and web page together. Reload the web workers and refresh the browser. Keep the inventory, retention preferences and settings together when backing up.

@@ -39,12 +39,23 @@ def main():
     merge_clients(rows, "nmap", started)
 
 
-def load_clients():
+def inventory():
     try:
         with open(CLIENTS, encoding="utf-8") as handle:
             return json.load(handle)
     except FileNotFoundError:
         return []
+
+
+def load_clients():
+    return [dict(row, name=row.get("alias") or row.get("name", "Unknown device"))
+            for row in inventory() if "removed" not in row]
+
+
+def save_inventory(rows):
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=ROOT, delete=False) as handle:
+        json.dump(list(rows), handle, ensure_ascii=False)
+    os.replace(handle.name, CLIENTS)
 
 
 def valid_address(ip):
@@ -63,12 +74,14 @@ def merge_clients(rows, source, observed=None):
     live = source in ("neighbor", "nmap")
     with open(LOCK, "w", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        current = {x["mac"].upper(): x for x in load_clients()}
+        current = {x["mac"].upper(): x for x in inventory()}
         if source == "dhcp":
             # Forget the previous lease marker after removal, retaining the MAC policy.
             leased = {row["mac"].upper() for row in rows}
-            for key, old in current.items():
+            for key, old in list(current.items()):
                 if key not in leased:
+                    if "removed" in old and now - old["removed"] > 86400:
+                        del current[key]
                     old.pop("lease_ip", None)
         for row in rows:
             mac, ip = row["mac"].upper(), row["ip"]
@@ -76,7 +89,12 @@ def merge_clients(rows, source, observed=None):
                 continue
             if mac not in current and source in ("router", "networkmap"):
                 continue
+            if mac in current and "removed" in current[mac]:
+                if not live or now <= current[mac]["removed"]:
+                    continue
+                del current[mac]
             item = current.setdefault(mac, {"mac": mac, "name": "Unknown device", "ip": ""})
+            item.setdefault("first_seen", now)
             if row.get("name") and row["name"] != "Unknown device":
                 item["name"] = row["name"]
             item["sources"] = sorted(set(item.get("sources", [])) | {source})
@@ -93,16 +111,16 @@ def merge_clients(rows, source, observed=None):
             if any(x.get("bound_at", 0) > now for x in [item, *owners]):
                 continue
             for other in owners:
+                if other.get("last_seen"):
+                    other["last_live"] = other["last_seen"]
                 other.update(ip="", bound_at=now, last_seen=0)
             if item.get("ip") != ip:
                 item["last_seen"] = 0
             item.update(ip=ip, bound_at=now)
             if live:
                 item["last_seen"] = now
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=ROOT, delete=False) as handle:
-            json.dump(list(current.values()), handle, ensure_ascii=False)
-            candidate = handle.name
-        os.replace(candidate, CLIENTS)
+                item["last_live"] = now
+        save_inventory(current.values())
 
 
 if __name__ == "__main__":

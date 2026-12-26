@@ -99,6 +99,18 @@ th[aria-sort=ascending] .sort-icon::before{content:'↑'}th[aria-sort=descending
 #deviceTraffic p{max-inline-size:100ch;line-height:1.6}#trafficError:empty{display:none}
 #deviceTraffic [role=region]{margin-block-start:12px}#cumulativeStatus{font-size:12px}
 @media(max-width:760px){.traffic-table{min-inline-size:760px}.traffic-table tr>:first-child{inline-size:220px}.device{grid-template-columns:minmax(0,1fr) 128px}.form-grid{gap:16px}.button,.text-button{min-block-size:40px}.section-head>span{inline-size:100%;text-align:start}}
+</style><style>
+#devices [hidden]{display:none!important}
+.invbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;width:100%}
+.invbar .control{width:auto;max-width:100%}
+.invbar input[type=search]{flex:1;min-width:160px}
+.invbar button:disabled{opacity:.5;cursor:default}
+#inventoryDialog{width:min(440px,92vw);max-height:88dvh;overflow:auto;overscroll-behavior:contain;background:var(--panel,#fff);color:inherit;border:1px solid var(--line);border-radius:16px;padding:24px}
+#inventoryDialog::backdrop{background:#10182866;overflow:hidden;overscroll-behavior:contain}
+#inventoryDialog form{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+#inventoryDialog .invbar{justify-content:flex-end}
+#inventoryDialog input[type=checkbox]{width:auto}
+#devices .device small{display:block;margin-top:4px}
 </style></head><body>
 <header class="top"><div class="shell"><div class="brand">MerlinGate</div><nav class="nav"><a href="#routing" data-i="routing">分流</a><a href="#quality" data-i="quality">质量</a><a href="#sources" data-i="sources">来源</a><a href="#devices" data-i="devices">设备</a><a href="#observability" data-i="observability">观测</a><a href="#audit" data-i="audit">审计</a></nav><div class="lang"><button type="button" data-lang="zh">中文</button><button type="button" data-lang="en">EN</button></div></div></header>
 <main class="shell page"><div class="overview"><div class="metric"><span data-i="core">核心</span><strong id="core">—</strong></div><div class="metric"><span data-i="outlet">当前出口</span><strong id="current">—</strong></div><div class="metric"><span>Auto</span><strong id="autoCurrent">—</strong></div><div class="metric"><span data-i="router">路由器</span><strong id="routerLink">—</strong></div><div class="metric"><span data-i="activity">最近活动</span><strong id="lastActivity">—</strong></div><div class="metric"><span data-i="traffic">代理流量</span><strong id="traffic">—</strong></div></div>
@@ -118,15 +130,27 @@ const D={zh:{routing:'分流',quality:'质量',sources:'来源',devices:'设备'
 function setLang(x){lang=x;localStorage.setItem('mihomo-language',x);document.documentElement.lang=x==='zh'?'zh-CN':'en';document.querySelectorAll('[data-lang]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.lang===x)));document.querySelectorAll('[data-i]').forEach(e=>e.textContent=t(e.dataset.i));if(model)render()}async function req(url,opt={}){const r=await fetch(url,{headers:{'Content-Type':'application/json'},...opt}),j=await r.json();if(!r.ok||j.ok===false)throw Error(j.error||r.statusText);return j}function toast(s,ok=false){$('toast').textContent=s;$('toast').className='toast '+(ok?'ok':'warn')}function bytes(n){if(!n)return'0 B';const u=['B','KB','MB','GB'],i=Math.min(Math.floor(Math.log(n)/Math.log(1024)),3);return`${(n/1024**i).toFixed(i?1:0)} ${u[i]}`}function time(ts){return ts?new Date(ts*1000).toLocaleString(lang==='zh'?'zh-CN':'en-US',{timeZone:'Asia/Shanghai'}):'—'}function opts(a,v){return a.map(x=>`<option value="${esc(x)}" ${x===v?'selected':''}>${esc(x)}</option>`).join('')}function empty(n){return`<tr><td class="empty" colspan="${n}">${t('empty')}</td></tr>`}function actions(a){return`<div class="row-actions">${a.map(x=>`<button class="text-button ${x.d?'danger':''}" data-action="${x.a}" data-arg="${esc(x.v??'')}">${t(x.l)}</button>`).join('')}</div>`}
 function render(){const s=model.settings,r=model.runtime||{},c=model.counters||{},dp=model.data_plane||{},co=dp.connections||{},rs=model.router_status||{},providers=model.providers||[],all=(r.all||[]).filter(x=>x!=='MANUAL-AUTO');$('core').textContent=model.core?t('running'):t('error');$('core').className=model.core?'ok':'warn';$('current').textContent=model.auto_active?`Auto · ${(model.auto_runtime||{}).now||'—'}`:r.now||'—';$('autoCurrent').textContent=model.auto_active?(model.auto_runtime||{}).now||'—':t('autoOff');$('autoMemberValue').textContent=(model.auto_runtime||{}).now||'—';$('routerLink').textContent=rs.ts?(rs.rtt_ms==null?t('unreachable'):`${rs.rtt_ms} ms`):t('notReported');$('lastActivity').textContent=time(dp.last_proxy_activity);$('traffic').textContent=bytes((c.rule_devices?.bytes||0)+(c.global_devices?.bytes||0));$('activeConnections').textContent=dp.active_proxy_connections||0;$('dnsPackets').textContent=(c.dns_tcp?.packets||0)+(c.dns_udp?.packets||0);$('connectionSplit').textContent=`${co.direct||0} / ${co.proxy||0}`;$('udp443').textContent=co.udp_443||0;document.querySelector(`[name=routeMode][value=${model.auto_active?'auto':'manual'}]`).checked=true;$('proxySelect').disabled=model.auto_active;$('proxySelect').innerHTML=opts(all,model.auto_active?((model.auto_runtime||{}).now||all[0]):r.now);$('autoUrl').value=s.auto?.url||'https://www.gstatic.com/generate_204';$('autoInterval').value=Math.round((s.auto?.interval||1800)/60);$('autoTolerance').value=s.auto?.tolerance??80;$('currentInterval').value=Math.round(s.monitor.current_interval/60);$('otherInterval').value=Math.round(s.monitor.other_interval/60);$('retentionDays').value=s.monitor.retention_days;$('timeoutSeconds').value=s.monitor.timeout_ms/1000;
 $('serversBody').innerHTML=(s.servers||[]).map((x,i)=>`<tr><td><input class="check" name="server_${i}" type="checkbox" data-k="server-enabled" data-n="${i}" ${x.enabled?'checked':''}></td><td><strong>${esc(x.name)}</strong></td><td>${esc(x.type)}</td><td class="mono">${esc(x.server)}:${esc(x.port)}</td><td>${x['reality-opts']?'REALITY':x.tls?'TLS':'—'}</td><td>${actions([{a:'remove-server',v:i,l:'delete',d:true}])}</td></tr>`).join('')||empty(6);$('subscriptionsBody').innerHTML=(s.subscriptions||[]).map((x,i)=>`<tr><td><input class="check" name="sub_${i}" type="checkbox" data-k="sub-enabled" data-n="${i}" ${x.enabled?'checked':''}></td><td><input name="sub_name_${i}" data-k="sub-name" data-n="${i}" value="${esc(x.name)}"></td><td>${providers.filter(p=>p.source===x.name).length}</td><td><input name="sub_url_${i}" type="url" data-k="sub-url" data-n="${i}" value="${esc(x.config.url)}"></td><td><input name="sub_int_${i}" type="number" data-k="sub-interval" data-n="${i}" value="${x.config.interval||21600}"></td><td>${actions([{a:'update-provider',v:x.name,l:'refresh'},{a:'remove-subscription',v:i,l:'delete',d:true}])}</td></tr>`).join('')||empty(6);$('rulesetsBody').innerHTML=(s.rulesets||[]).map((x,i)=>`<tr><td><input class="check" name="rule_${i}" type="checkbox" data-k="rule-enabled" data-n="${i}" ${x.enabled?'checked':''}></td><td><input name="rule_name_${i}" data-k="rule-name" data-n="${i}" value="${esc(x.name)}"></td><td><select name="rule_behavior_${i}" data-k="rule-behavior" data-n="${i}">${opts(['domain','ipcidr','classical'],x.config.behavior)}</select></td><td><select name="rule_format_${i}" data-k="rule-format" data-n="${i}">${opts(['mrs','yaml','text'],x.config.format)}</select></td><td><input name="rule_url_${i}" type="url" data-k="rule-url" data-n="${i}" value="${esc(x.config.url)}"></td><td><select name="rule_target_${i}" data-k="rule-target" data-n="${i}">${opts(['DIRECT','PROXY','REJECT'],x.target)}</select></td><td>${actions([{a:'remove-ruleset',v:i,l:'delete',d:true}])}</td></tr>`).join('')||empty(7);
-const modes={};(s.devices.rule||[]).forEach(x=>modes[x.toUpperCase()]='rule');(s.devices.global||[]).forEach(x=>modes[x.toUpperCase()]='global');const clients=[...(model.clients||[])];Object.keys(modes).forEach(mac=>{if(!clients.some(x=>x.mac===mac))clients.push({ip:'—',name:t('savedDevice'),mac})});$('deviceList').innerHTML=clients.sort((a,b)=>(a.ip||'').localeCompare(b.ip||'',undefined,{numeric:true})).map(x=>`<div class="device"><div><strong>${esc(x.name)}</strong><small>${esc(x.ip)} · ${esc(x.mac)}</small></div><select class="control" name="device_${esc(x.mac)}" data-device="${esc(x.mac)}"><option value="direct">${t('direct')}</option><option value="rule" ${modes[x.mac]==='rule'?'selected':''}>${t('rule')}</option><option value="global" ${modes[x.mac]==='global'?'selected':''}>${t('global')}</option></select></div>`).join('')||`<p class="empty">${t('empty')}</p>`;const cm=Object.fromEntries((model.clients||[]).map(x=>[x.ip,x.name]));$('dataPlane').innerHTML=Object.entries(c.devices||{}).map(([ip,x])=>`<tr><td><strong>${esc(cm[ip]||ip)}</strong><br><span class="muted">${esc(ip)}</span></td><td>${t(x.mode==='rule'?'rule':'global')}</td><td>${x.tcp.packets}</td><td>${bytes(x.tcp.bytes)}</td><td>${x.udp.packets}</td><td>${bytes(x.udp.bytes)}</td></tr>`).join('')||empty(6);$('dnsQuality').innerHTML=(monitor.dns||[]).map(x=>`<tr><td>${esc(x.profile)}</td><td>${esc(x.domain)}</td><td><span class="dot ${x.ok?'ok':'warn'}"></span>${t(x.ok?'healthy':'failed')}</td><td>${x.ok?`${x.delay} ms`:esc(x.error||t('failed'))}</td><td>${x.average_delay??'—'}${x.average_delay!=null?' ms':''}</td><td>${x.availability??'—'}${x.availability!=null?'%':''}</td></tr>`).join('')||empty(6);$('failOpen').innerHTML=(model.fail_open||[]).map(x=>`<tr><td>${time(x.ts)}</td><td>${esc(x.reason)}</td></tr>`).join('')||empty(2);$('auditBody').innerHTML=(model.audit||[]).map(x=>`<tr><td>${time(x.ts)}</td><td>${esc(x.action)}</td><td>${esc(x.detail)}</td><td>${esc(x.source)}</td></tr>`).join('')||empty(4);renderQuality()}
+drawDeviceList(s);const cm=Object.fromEntries((model.clients||[]).map(x=>[x.ip,x.name]));$('dataPlane').innerHTML=Object.entries(c.devices||{}).map(([ip,x])=>`<tr><td><strong>${esc(cm[ip]||ip)}</strong><br><span class="muted">${esc(ip)}</span></td><td>${t(x.mode==='rule'?'rule':'global')}</td><td>${x.tcp.packets}</td><td>${bytes(x.tcp.bytes)}</td><td>${x.udp.packets}</td><td>${bytes(x.udp.bytes)}</td></tr>`).join('')||empty(6);$('dnsQuality').innerHTML=(monitor.dns||[]).map(x=>`<tr><td>${esc(x.profile)}</td><td>${esc(x.domain)}</td><td><span class="dot ${x.ok?'ok':'warn'}"></span>${t(x.ok?'healthy':'failed')}</td><td>${x.ok?`${x.delay} ms`:esc(x.error||t('failed'))}</td><td>${x.average_delay??'—'}${x.average_delay!=null?' ms':''}</td><td>${x.availability??'—'}${x.availability!=null?'%':''}</td></tr>`).join('')||empty(6);$('failOpen').innerHTML=(model.fail_open||[]).map(x=>`<tr><td>${time(x.ts)}</td><td>${esc(x.reason)}</td></tr>`).join('')||empty(2);$('auditBody').innerHTML=(model.audit||[]).map(x=>`<tr><td>${time(x.ts)}</td><td>${esc(x.action)}</td><td>${esc(x.detail)}</td><td>${esc(x.source)}</td></tr>`).join('')||empty(4);renderQuality()}
 function renderQuality(){if(!model)return;const sm=Object.fromEntries((monitor.samples||[]).map(x=>[x.node,x])),nodes=[...(model.settings.servers||[]).filter(x=>x.enabled).map(x=>({name:x.name,source:t('manualSource'),type:x.type})),...(model.providers||[])],seen=new Set();$('qualityBody').innerHTML=nodes.filter(x=>!seen.has(x.name)&&seen.add(x.name)).map(x=>{const s=sm[x.name],active=x.name===(model.auto_active?(model.auto_runtime||{}).now:(model.runtime||{}).now);return`<tr><td>${esc(x.source)}</td><td><strong>${esc(x.name)}</strong>${active?` <span class="ok">${t('current')}</span>`:''}</td><td>${esc(x.type)}</td><td><span class="dot ${s?.ok?'ok':s?'warn':''}"></span>${t(!s?'notTested':s.ok?'healthy':'failed')}</td><td>${s?(s.ok?`${s.delay} ms`:esc(s.error||t('failed'))):'—'}</td><td>${s?.average_delay??'—'}${s?.average_delay!=null?' ms':''}</td><td>${s?.availability??'—'}${s?.availability!=null?'%':''}</td><td>${actions([{a:'test-node',v:x.name,l:'test'},{a:'show-history',v:x.name,l:'history'}])}</td></tr>`}).join('')||empty(8);$('probeButton').disabled=monitor.running||allProbePending;if(monitor.running&&!allProbePending)runAllProbes(true)}
-function sync(){document.querySelectorAll('[data-k]').forEach(e=>{const i=+e.dataset.n,k=e.dataset.k,v=e.type==='checkbox'?e.checked:e.value;if(k==='server-enabled')model.settings.servers[i].enabled=v;if(k==='sub-enabled')model.settings.subscriptions[i].enabled=v;if(k==='sub-name')model.settings.subscriptions[i].name=v.trim();if(k==='sub-url')model.settings.subscriptions[i].config.url=v.trim();if(k==='sub-interval')model.settings.subscriptions[i].config.interval=+v;if(k==='rule-enabled')model.settings.rulesets[i].enabled=v;if(k==='rule-name')model.settings.rulesets[i].name=v.trim();if(k==='rule-behavior')model.settings.rulesets[i].config.behavior=v;if(k==='rule-format')model.settings.rulesets[i].config.format=v;if(k==='rule-url')model.settings.rulesets[i].config.url=v.trim();if(k==='rule-target')model.settings.rulesets[i].target=v});model.settings.auto={url:$('autoUrl').value.trim(),interval:+$('autoInterval').value*60,tolerance:+$('autoTolerance').value};model.settings.monitor={current_interval:+$('currentInterval').value*60,other_interval:+$('otherInterval').value*60,retention_days:+$('retentionDays').value,timeout_ms:+$('timeoutSeconds').value*1000};model.settings.devices={rule:[],global:[]};document.querySelectorAll('[data-device]').forEach(e=>{if(e.value!=='direct')model.settings.devices[e.value].push(e.dataset.device)})}async function load(){try{[model,monitor]=await Promise.all([req('/api/state'),req('/api/monitor')]);render()}catch(e){toast(e.message)}}async function saveAll(){if($('saveButton').disabled)return;$('saveButton').disabled=true;try{sync();await req('/api/settings',{method:'POST',body:JSON.stringify(model.settings)});await load();toast(t('saved'),true)}catch(e){toast(e.message)}finally{$('saveButton').disabled=false}}async function applyOutlet(){const auto=document.querySelector('[name=routeMode]:checked').value==='auto';try{await req('/api/select',{method:'POST',body:JSON.stringify({name:auto?'MANUAL-AUTO':$('proxySelect').value})});await load();toast(t('switched'),true)}catch(e){toast(e.message)}}async function importServer(){const f=$('uri'),uri=f.value.trim();if(!uri)return;try{await req('/api/server/import',{method:'POST',body:JSON.stringify({uri})});f.value='';await load();toast(t('saved'),true)}catch(e){toast(e.message)}}async function updateProvider(n){try{await req('/api/providers/'+encodeURIComponent(n),{method:'POST'});await load();toast(t('saved'),true)}catch(e){toast(e.message)}}const sleep=n=>new Promise(r=>setTimeout(r,n));async function runNode(n){const old=(monitor.samples||[]).find(x=>x.node===n),before=old?.ts||0;$('testNode').textContent=n;$('testResult').textContent=t('testing');$('closeTest').disabled=true;$('testModal').showModal();try{await req('/api/monitor/run',{method:'POST',body:JSON.stringify({name:n})});for(let i=0;i<35;i++){await sleep(1500);const latest=await req('/api/monitor'),row=(latest.samples||[]).find(x=>x.node===n);if(row&&row.ts>before){monitor=latest;renderQuality();$('testResult').textContent=row.ok?`${t('healthy')}\n${t('delay')}: ${row.delay} ms\n${t('availability')}: ${row.availability}%`:`${t('failed')}\n${row.error||''}`;$('closeTest').disabled=false;return}}throw Error('Timeout')}catch(e){$('testResult').textContent=`${t('failed')}\n${e.message}`;$('closeTest').disabled=false}}async function showHistory(n){try{const d=await req('/api/monitor/history/'+encodeURIComponent(n));$('history').style.display='block';$('history').textContent=(d.rows||[]).map(x=>`${time(x.ts)}  ${x.ok?`${t('healthy')} ${x.delay} ms`:`${t('failed')} ${x.error||''}`}`).join('\n')||t('empty')}catch(e){toast(e.message)}}function removeAt(k,i){sync();model.settings[k].splice(i,1);render()}function addSubscription(){sync();model.settings.subscriptions.push({enabled:true,name:'NEW-SUB',config:{type:'http',url:'https://',interval:21600,'health-check':{enable:true,url:'https://www.gstatic.com/generate_204',interval:600}}});render()}function addRuleset(){sync();model.settings.rulesets.push({enabled:true,name:'new_rule',target:'PROXY',config:{type:'http',behavior:'domain',format:'mrs',url:'https://',interval:86400}});render()}
+function sync(){document.querySelectorAll('[data-k]').forEach(e=>{const i=+e.dataset.n,k=e.dataset.k,v=e.type==='checkbox'?e.checked:e.value;if(k==='server-enabled')model.settings.servers[i].enabled=v;if(k==='sub-enabled')model.settings.subscriptions[i].enabled=v;if(k==='sub-name')model.settings.subscriptions[i].name=v.trim();if(k==='sub-url')model.settings.subscriptions[i].config.url=v.trim();if(k==='sub-interval')model.settings.subscriptions[i].config.interval=+v;if(k==='rule-enabled')model.settings.rulesets[i].enabled=v;if(k==='rule-name')model.settings.rulesets[i].name=v.trim();if(k==='rule-behavior')model.settings.rulesets[i].config.behavior=v;if(k==='rule-format')model.settings.rulesets[i].config.format=v;if(k==='rule-url')model.settings.rulesets[i].config.url=v.trim();if(k==='rule-target')model.settings.rulesets[i].target=v});model.settings.auto={url:$('autoUrl').value.trim(),interval:+$('autoInterval').value*60,tolerance:+$('autoTolerance').value};model.settings.monitor={current_interval:+$('currentInterval').value*60,other_interval:+$('otherInterval').value*60,retention_days:+$('retentionDays').value,timeout_ms:+$('timeoutSeconds').value*1000};model.settings.devices={rule:[],global:[]};document.querySelectorAll('[data-device]').forEach(e=>{if(e.value!=='direct')model.settings.devices[e.value].push(e.dataset.device)})}async function load(){try{[model,monitor]=await Promise.all([req('/api/state'),req('/api/monitor')]);policyDraft=false;render()}catch(e){toast(e.message)}}async function saveAll(){if($('saveButton').disabled)return;$('saveButton').disabled=true;try{sync();await req('/api/settings',{method:'POST',body:JSON.stringify(model.settings)});await load();toast(t('saved'),true)}catch(e){toast(e.message)}finally{$('saveButton').disabled=false}}async function applyOutlet(){const auto=document.querySelector('[name=routeMode]:checked').value==='auto';try{await req('/api/select',{method:'POST',body:JSON.stringify({name:auto?'MANUAL-AUTO':$('proxySelect').value})});await load();toast(t('switched'),true)}catch(e){toast(e.message)}}async function importServer(){const f=$('uri'),uri=f.value.trim();if(!uri)return;try{await req('/api/server/import',{method:'POST',body:JSON.stringify({uri})});f.value='';await load();toast(t('saved'),true)}catch(e){toast(e.message)}}async function updateProvider(n){try{await req('/api/providers/'+encodeURIComponent(n),{method:'POST'});await load();toast(t('saved'),true)}catch(e){toast(e.message)}}const sleep=n=>new Promise(r=>setTimeout(r,n));async function runNode(n){const old=(monitor.samples||[]).find(x=>x.node===n),before=old?.ts||0;$('testNode').textContent=n;$('testResult').textContent=t('testing');$('closeTest').disabled=true;$('testModal').showModal();try{await req('/api/monitor/run',{method:'POST',body:JSON.stringify({name:n})});for(let i=0;i<35;i++){await sleep(1500);const latest=await req('/api/monitor'),row=(latest.samples||[]).find(x=>x.node===n);if(row&&row.ts>before){monitor=latest;renderQuality();$('testResult').textContent=row.ok?`${t('healthy')}\n${t('delay')}: ${row.delay} ms\n${t('availability')}: ${row.availability}%`:`${t('failed')}\n${row.error||''}`;$('closeTest').disabled=false;return}}throw Error('Timeout')}catch(e){$('testResult').textContent=`${t('failed')}\n${e.message}`;$('closeTest').disabled=false}}async function showHistory(n){try{const d=await req('/api/monitor/history/'+encodeURIComponent(n));$('history').style.display='block';$('history').textContent=(d.rows||[]).map(x=>`${time(x.ts)}  ${x.ok?`${t('healthy')} ${x.delay} ms`:`${t('failed')} ${x.error||''}`}`).join('\n')||t('empty')}catch(e){toast(e.message)}}function removeAt(k,i){sync();model.settings[k].splice(i,1);render()}function addSubscription(){sync();model.settings.subscriptions.push({enabled:true,name:'NEW-SUB',config:{type:'http',url:'https://',interval:21600,'health-check':{enable:true,url:'https://www.gstatic.com/generate_204',interval:600}}});render()}function addRuleset(){sync();model.settings.rulesets.push({enabled:true,name:'new_rule',target:'PROXY',config:{type:'http',behavior:'domain',format:'mrs',url:'https://',interval:86400}});render()}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(!b)return;const a=b.dataset.action,v=b.dataset.arg;if(a==='remove-server')removeAt('servers',+v);if(a==='remove-subscription')removeAt('subscriptions',+v);if(a==='remove-ruleset')removeAt('rulesets',+v);if(a==='update-provider')updateProvider(v);if(a==='test-node')runNode(v);if(a==='show-history')showHistory(v)});document.querySelectorAll('[data-lang]').forEach(b=>b.onclick=()=>setLang(b.dataset.lang));document.querySelectorAll('[name=routeMode]').forEach(r=>r.onchange=()=>{$('proxySelect').disabled=r.value==='auto'&&r.checked});$('applyOutlet').onclick=applyOutlet;$('importServerButton').onclick=importServer;$('addSubscriptionButton').onclick=addSubscription;$('addRulesetButton').onclick=addRuleset;$('saveButton').onclick=saveAll;$('closeTest').onclick=()=>$('testModal').close();setLang(lang);load();
 </script>
 <script>
 function localizeObservability(){document.querySelectorAll('[data-zh][data-en]').forEach(element=>{element.textContent=element.dataset[lang]})}
 function renderObservabilityDetails(){if(!model)return;const counters=model.counters||{},plane=model.data_plane||{},connections=plane.connections||{},clients=Object.fromEntries((model.clients||[]).map(item=>[item.ip,item.name]));$('observabilityUpdated').textContent=`${lang==='zh'?'更新':'Updated'} ${new Date().toLocaleTimeString(lang==='zh'?'zh-CN':'en-US')}`;$('activeConnections').textContent=plane.active_proxy_connections||0;$('connectionSplit').textContent=`${connections.direct||0} / ${connections.proxy||0}`;$('connectionReject').textContent=`${lang==='zh'?'拒绝':'Rejected'} ${connections.reject||0}`;$('dnsPackets').textContent=(counters.dns_tcp?.packets||0)+(counters.dns_udp?.packets||0);$('dnsBreakdown').textContent=`TCP ${counters.dns_tcp?.packets||0} · UDP ${counters.dns_udp?.packets||0}`;$('cnDirect').textContent=bytes(counters.cn_direct?.bytes||0);$('matchProxy').textContent=connections.match_proxy||0;$('encryptedDns').textContent=connections.encrypted_dns||0;$('udp443').textContent=connections.udp_443||0;$('observabilityActivity').textContent=time(plane.last_proxy_activity);$('dataPlane').innerHTML=Object.entries(counters.devices||{}).map(([ip,row])=>`<tr><td><strong>${esc(clients[ip]||ip)}</strong><br><span class="muted">${esc(ip)}</span></td><td>${t(row.mode==='rule'?'rule':'global')}</td><td class="mono">${row.tcp.packets}</td><td class="mono">${bytes(row.tcp.bytes)}</td><td class="mono">${row.udp.packets}</td><td class="mono">${bytes(row.udp.bytes)}</td><td class="mono"><strong>${bytes((row.tcp.bytes||0)+(row.udp.bytes||0))}</strong></td></tr>`).join('')||empty(7);$('dnsQuality').innerHTML=(monitor.dns||[]).map(row=>`<tr><td>${esc(row.profile)}</td><td>${esc(row.domain)}</td><td><span class="dot ${row.ok?'ok':'warn'}"></span>${t(row.ok?'healthy':'failed')}</td><td class="detail-cell mono"><strong>${row.ok?`${row.delay} ms`:esc(row.error||t('failed'))}</strong>${row.ok?'':`<small>${lang==='zh'?'检测未取得有效应答':'No valid response received'}</small>`}</td><td class="detail-cell mono"><strong>${row.average_delay??'—'}${row.average_delay!=null?' ms':''}</strong><small>${row.min_delay==null?'—':`${row.min_delay}–${row.max_delay} ms`}</small></td><td class="detail-cell mono"><strong>${row.success_count??0} / ${row.failure_count??0}</strong><small>${row.sample_count??0} ${lang==='zh'?'个样本':'samples'}</small></td><td class="mono">${row.availability??'—'}${row.availability!=null?'%':''}</td><td class="mono">${time(row.ts)}</td></tr>`).join('')||empty(8);localizeObservability()}
-async function refreshObservability(){try{const [state,health]=await Promise.all([req('/api/state'),req('/api/monitor')]);model=state;monitor=health;renderObservabilityDetails()}catch(error){console.warn('Observability refresh failed',error)}}
+async function refreshObservability(){try{const [state,health]=await Promise.all([req('/api/state'),req('/api/monitor')]);if(!model)return;
+ const keep=policyDraft||document.querySelector('#deviceList :checked[data-group-pick],#inventoryDialog[open],#deviceList :focus');
+ Object.assign(model,{...state,settings:model.settings,clients:keep?model.clients:state.clients});
+ if(!keep){
+  const next=new Set(model.clients.map(x=>x.mac));
+  if(model.clients.some(x=>!inventoryMap.has(x.mac))||[...inventoryMap].some(([mac,x])=>!next.has(mac)&&!managed(x))){
+   drawDeviceList(model.settings);
+  }else{
+   for(const x of model.clients)Object.assign(inventoryMap.get(x.mac),x);
+   sortDevices();
+  }
+ }
+ monitor=health;renderObservabilityDetails()}catch(error){console.warn('Observability refresh failed',error)}}
 document.querySelectorAll('[data-lang]').forEach(button=>button.addEventListener('click',()=>queueMicrotask(renderObservabilityDetails)));setInterval(refreshObservability,60000);setTimeout(refreshObservability,1000);
 </script>
 <section id="deviceTraffic" style="max-width:1120px;margin:48px auto;padding:24px">
@@ -322,9 +346,96 @@ for(const [id,types] of Object.entries(sortColumns)){
 const deviceSortLabel=document.createElement('label');deviceSortLabel.className='field';
 const deviceSortText=document.createElement('span'),deviceSort=document.createElement('select');
 deviceSort.className='control';deviceSortLabel.append(deviceSortText,deviceSort);document.querySelector('#devices .section-head').append(deviceSortLabel);
+const tr=(en,zh)=>lang==='zh'?zh:en;
+let inventoryView='current',inventoryQuery='',policyDraft=false;
+const inventoryMap=new Map();
+function deviceState(x){
+ const age=(model.inventory_time||Date.now()/1000)-x.last_seen,p=model.retention;
+ return !x.last_seen?'unknown':age<p.minutes*60?'online':age<p.hours*3600?'offline':'history';
+}
+function managed(x){
+ return x.pinned||['devices','device_groups'].some(k=>Object.values(model.settings[k]||{}).some(a=>a.includes(x.mac)));
+}
+function drawDeviceList(s){
+ const modes={};(s.devices.rule||[]).forEach(x=>modes[x.toUpperCase()]='rule');(s.devices.global||[]).forEach(x=>modes[x.toUpperCase()]='global');const clients=[...(model.clients||[])];new Set([...Object.keys(modes),...Object.values(s.device_groups||{}).flat()]).forEach(mac=>{if(!clients.some(x=>x.mac===mac))clients.push({ip:'—',name:t('savedDevice'),mac})});$('deviceList').innerHTML=clients.sort((a,b)=>(a.ip||'').localeCompare(b.ip||'',undefined,{numeric:true})).map(x=>`<div class="device"><div><strong>${esc(x.name)}</strong><small>${esc(x.ip)} · ${esc(x.mac)}</small></div><select class="control" name="device_${esc(x.mac)}" data-device="${esc(x.mac)}"><option value="direct">${t('direct')}</option><option value="rule" ${modes[x.mac]==='rule'?'selected':''}>${t('rule')}</option><option value="global" ${modes[x.mac]==='global'?'selected':''}>${t('global')}</option></select></div>`).join('')||`<p class="empty">${t('empty')}</p>`;
+}
+function inventoryToolbar(batch){
+ const bar=document.createElement('div');
+ bar.className='invbar';
+ bar.innerHTML='<select class="control" aria-label="'+tr('View','视图')+'"></select><input type="search" class="control" placeholder="'+tr('Search name, IP or MAC','搜索名称、IP 或 MAC')+'"><button type="button" class="text-button">'+tr('Retention','清理设置')+'</button>';
+ const [view,search,prefs]=bar.children;
+ for(const [v,label] of [['current',tr('Current','当前设备')],['managed',tr('Managed','受管设备')],['online',tr('Online','在线')],['offline',tr('Offline','离线')],['history',tr('History','历史设备')],['unknown',tr('Unconfirmed','未确认')],['all',tr('All','全部')]])view.add(new Option(label,v));
+ view.value=inventoryView;search.value=inventoryQuery;
+ view.onchange=()=>{inventoryView=view.value;sortDevices()};
+ search.oninput=()=>{inventoryQuery=search.value;sortDevices()};
+ prefs.onclick=()=>editInventory();
+ batch.append(bar);
+ for(const [op,label] of [['pin',tr('Pin','保留')],['remove',tr('Remove','移除')]]){
+  const b=document.createElement('button');
+  b.type='button';b.className='text-button';b.textContent=label;b.dataset.batchOp=op;
+  b.onclick=()=>inventoryAction(op,[...$('deviceList').querySelectorAll('[data-group-pick]:checked')].map(p=>p.closest('.device').querySelector('[data-device]').dataset.device));
+  bar.append(b);
+ }
+}
+async function inventoryAction(action,macs=[],extra={}){
+ if(policyDraft){alert(tr('Save pending device changes first.','请先保存待应用的设备变更。'));return}
+ const revoke=macs.some(m=>managed(inventoryMap.get(m)));
+ if(action==='remove'&&!confirm(tr('Remove selected records? Online devices can reappear.','移除所选记录？在线设备可再次出现。')+'\n'+macs.join('\n')))return;
+ if(action==='remove'&&revoke&&!confirm(tr('Also revoke saved policies and pins?','确认同时解除已保存的策略与保留状态？')))return;
+ if(action==='transfer'&&!confirm(tr('Move policy and revoke the original MAC?','迁移策略并解除原 MAC 授权？')+'\n'+macs[0]+' → '+extra.target))return;
+ try{
+  sync();
+  await req('/api/inventory',{method:'POST',body:JSON.stringify({action,macs,revoke,...extra})});
+  $('inventoryDialog')?.close();
+  const state=await req('/api/state');
+  for(const k of ['clients','retention'])model[k]=state[k];
+  for(const k of ['devices','device_groups'])model.settings[k]=state.settings[k];
+  render();toast(t('saved'),true);
+ }catch(e){alert(e.message)}
+}
+function editInventory(x){
+ $('inventoryDialog')?.remove();
+ const d=document.createElement('dialog'),p=model.retention;
+ d.id='inventoryDialog';
+ const field=(key,label,value,type='number')=>'<label class="field">'+label+'<input class="control" name="'+key+'" type="'+type+'" '+(type==='number'?'min="1" required':'maxlength="64"')+' value="'+esc(value)+'"></label>';
+ d.innerHTML='<form><h2>'+ (x?esc(x.name):tr('Retention','清理设置'))+'</h2>'+(x?
+ '<small>'+esc(x.mac)+' · '+tr('First recorded','首次记录')+' '+time(x.first_seen)+'</small>'+field('alias',tr('Display name','备注名'),x.alias||'','text'):
+ field('minutes',tr('Online window (minutes)','在线判定（分钟）'),p.minutes)+field('hours',tr('History after (hours)','转入历史（小时）'),p.hours)+field('days',tr('Remove unmanaged devices after (days)','清理非受管设备（天）'),p.days))+
+ '<label><input type="checkbox" '+((x?x.pinned:p.enabled)?'checked':'')+'> '+(x?tr('Keep indefinitely','永久保留'):tr('Daily cleanup','每日清理'))+'</label><div class="invbar"><button type="button" class="text-button">'+tr('Cancel','取消')+'</button><button class="button">'+tr('Save','保存')+'</button></div></form>';
+ document.body.append(d);
+ const f=d.querySelector('form'),check=f.querySelector('[type=checkbox]');
+ f.querySelector('button').onclick=()=>d.close();
+ f.onsubmit=e=>{
+  e.preventDefault();
+  if(x)return inventoryAction('edit',[x.mac],{alias:f.elements.alias.value,pinned:check.checked});
+  inventoryAction('retention',[],{enabled:check.checked,...Object.fromEntries([...new FormData(f)].map(([k,v])=>[k,+v]))});
+ };
+ if(x){
+  const actions=f.lastElementChild;
+  const remove=document.createElement('button');
+  remove.type='button';remove.className='text-button';remove.textContent=tr('Remove','移除');
+  remove.onclick=()=>inventoryAction('remove',[x.mac]);actions.prepend(remove);
+  if(managed({...x,pinned:false})){
+   const dest=document.createElement('select'),move=document.createElement('button');
+   dest.className='control';dest.add(new Option(tr('Transfer policy to…','迁移策略至…'),''));
+   for(const y of model.clients)if(y.ip&&!managed({...y,pinned:false}))dest.add(new Option(y.ip+' · '+y.mac,y.mac));
+   move.type='button';move.className='text-button';move.textContent=tr('Transfer policy','迁移策略');
+   move.onclick=()=>dest.value&&inventoryAction('transfer',[x.mac],{target:dest.value});
+   actions.before(dest,move);
+  }
+ }
+ d.showModal();
+}
+function updateStamp(row,x,state){
+ const stamp=row.querySelector('strong').parentNode.lastElementChild;
+   stamp.textContent=({online:tr('Online','在线'),offline:tr('Offline','离线'),history:tr('History','历史'),unknown:tr('Unconfirmed','未确认')})[state]+(x.pinned?tr(' · Pinned',' · 已保留'):'')+(x.last_seen?' · '+time(x.last_seen):'');
+ row.dataset.state=state;
+ row.dataset.seen=String(9999999999-(x.last_seen||0));
+ row.querySelector('small').textContent=(x.ip||'—')+' · '+x.mac;
+}
 function sortDevices(){
  const list=$('deviceList'),collator=new Intl.Collator(lang==='zh'?'zh-CN':'en',{numeric:true,sensitivity:'base'});
- const value=row=>deviceSort.value==='ip'?row.querySelector('small').textContent:deviceSort.value==='policy'?row.querySelector('select').value:row.querySelector('strong').textContent;
+ const value=row=>row.dataset[deviceSort.value]??(deviceSort.value==='ip'?row.querySelector('small').textContent:deviceSort.value==='policy'?row.querySelector('select').value:row.querySelector('strong').textContent);
  const rows=[...list.querySelectorAll('.device')].sort((a,b)=>collator.compare(value(a),value(b)));
  if(!rows.length)return;
  const active=document.activeElement;
@@ -333,11 +444,22 @@ function sortDevices(){
  const groups=lang==='zh'
   ? [['dedicated','重要设备专线'],['subscription','普通设备订阅'],['','未分组']]
   : [['dedicated','Dedicated devices'],['subscription','Subscription devices'],['','Ungrouped']];
+ if(deviceSort.value==='outlet')groups.sort((a,b)=>collator.compare(a[1],b[1]));
  for(const [key,name] of groups){
   const members=rows.filter(row=>(row.querySelector('[data-group]')?.value||'')===key);
   const section=document.createElement('section'),heading=document.createElement('h3');
   section.className='device-group';
-  heading.textContent=`${name} (${members.length})`;
+  let visible=0;
+  for(const row of members){
+   const x=inventoryMap.get(row.querySelector('[data-device]').dataset.device);
+   const state=deviceState(x),keep=managed(x);
+   updateStamp(row,x,state);
+   const match=inventoryView==='current'?keep||state!=='history':inventoryView==='all'||inventoryView===state||(inventoryView==='managed'&&keep);
+   row.hidden=!match||![x.name,x.ip,x.mac].join(' ').toLowerCase().includes(inventoryQuery.trim().toLowerCase());
+   if(row.hidden)row.querySelector('[data-group-pick]').checked=false;else visible++;
+  }
+  heading.textContent=name+' ('+visible+')';
+  section.hidden=!visible;
   section.append(heading,...members);
   if(!members.length){
    const emptyState=document.createElement('p');
@@ -347,7 +469,10 @@ function sortDevices(){
   }
   sections.push(section);
  }
- list.replaceChildren(...sections);
+ if(sections.every(x=>x.hidden)){
+  const empty=document.createElement('p');empty.className='muted';empty.textContent=tr('No matching devices','没有匹配的设备');sections.push(empty);
+ }
+ list.replaceChildren(...sections);updateDeviceBatch();
  if(list.contains(active))active.focus({preventScroll:true});
  deviceObserver.observe(list,{childList:true});
 }
@@ -355,12 +480,16 @@ function labelDeviceSort(){
  const value=deviceSort.value||localStorage.getItem('gateway-device-sort')||'name';
  deviceSortText.textContent=lang==='zh'?'排序':'Sort by';
  deviceSort.replaceChildren(...(lang==='zh'?[['name','名称'],['ip','IP 地址'],['policy','策略']]:[['name','Name'],['ip','IP address'],['policy','Policy']]).map(([value,text])=>new Option(text,value)));
+ for(const [id,label] of [['seen',tr('Last seen','最近在线')],['first',tr('First recorded','首次记录')],['state',tr('Status','状态')],['outlet',tr('Group','分组')]])deviceSort.add(new Option(label,id));
  deviceSort.value=value;sortDevices();
 }
 deviceSort.addEventListener('change',()=>{localStorage.setItem('gateway-device-sort',deviceSort.value);sortDevices()});
 function mountDeviceGroups(){
  if(!model)return;
  const saved=model.settings.device_groups;
+ inventoryMap.clear();
+ for(const x of model.clients)inventoryMap.set(x.mac,x);
+ $('deviceList').onchange=e=>{if(e.target.matches('[data-group],[data-device]'))policyDraft=true};
  let outlets=$('deviceGroupOutlets');
  if(!outlets){
   outlets=document.createElement('div');
@@ -398,7 +527,7 @@ function mountDeviceGroups(){
   for(const checkbox of selected){
    const group=checkbox.closest('.device').querySelector('[data-group]');
    group.value=destination.value;
-   group.dispatchEvent(new Event('change'));
+   group.dispatchEvent(new Event('change',{bubbles:true}));
    checkbox.checked=false;
   }
   destination.value='skip';
@@ -410,9 +539,10 @@ function mountDeviceGroups(){
  const batchInfo=document.createElement('div');
  batchInfo.className='device-batch-info';
  batchInfo.append(batchTitle,status);
- batch.append(batchInfo,actions);
+ batch.append(batchInfo,actions);inventoryToolbar(batch);
  batch.updateDeviceBatch=()=>{
   const count=$('deviceList').querySelectorAll('[data-group-pick]:checked').length;
+  batch.querySelectorAll('[data-batch-op]').forEach(b=>b.disabled=!count);
   destination.disabled=!count;
   move.disabled=!count||destination.value==='skip';
   status.textContent=count?(lang==='zh'?`已勾选 ${count} 台设备`:`${count} selected`):(lang==='zh'?'请先勾选下方设备。':'Select devices below first.');
@@ -463,6 +593,7 @@ function mountDeviceGroups(){
     mode.value='direct';
    }
    previous=group.value;
+   policyDraft=true;
    model.settings.device_groups??={dedicated:[],subscription:[]};
    sortDevices();
   });
@@ -484,7 +615,13 @@ function mountDeviceGroups(){
   inspect.className='text-button';
   inspect.textContent=lang==='zh'?'诊断':'Inspect';
   inspect.addEventListener('click',()=>openDeviceInspector(mode.dataset.device));
-  controls.append(mode,label,inspect);
+  const row=mode.closest('.device'),x=inventoryMap.get(mac)||{mac,name:t('savedDevice')};
+  inventoryMap.set(mac,x);
+  const stamp=document.createElement('small');
+  row.querySelector('strong').parentNode.append(stamp);
+  row.dataset.first=String(9999999999-(x.first_seen||0));
+  const edit=document.createElement('button');edit.type='button';edit.className='text-button';edit.textContent=tr('Manage','管理');edit.onclick=()=>editInventory(x);
+  controls.append(mode,label,inspect,edit);
  }
  updateDeviceBatch();
 }

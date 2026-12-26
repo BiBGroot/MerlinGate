@@ -362,6 +362,8 @@ Runtime files are removed. `/etc/mihomo-gateway` and `/var/backups/mihomo-gatewa
 
 ![Device grouping with sample devices and outlets](docs/device-outlet-groups.jpg)
 
+**Current** shows recent and unconfirmed devices plus all managed devices. Switch to **History** for older entries or **All** to search by name, address or MAC. **Manage** edits a label, pins a device, transfers its policy or removes the record. **Retention** controls daily cleanup. These actions take effect immediately. Save pending mode and group edits first. See [device retention and transfers](docs/reliability.md#device-retention-and-transfers).
+
 In **Devices**, assign each proxy-enabled device to **Dedicated** or **Subscription**, then save. Use the same selector to move a device or return it to **Ungrouped** (direct access). Membership follows the saved MAC address. A first-time save requires assigning every currently proxied device; legacy installations keep their original routing until that save.
 
 Keep a stable MAC for this Wi-Fi network. A fixed private address works. After a reboot or DHCP change, the gateway automatically follows the saved MAC once it learns the new IPv4 address and synchronizes both hosts. A different MAC needs explicit enrollment. See [address changes and upgrade order](docs/reliability.md#device-address-changes).
